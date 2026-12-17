@@ -1,0 +1,1554 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Ambient Clock" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#000000" />
+  <title>Ambient Clock, Weather & Step Counter Widget</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', '-apple-system', 'BlinkMacSystemFont', 'SF Pro Display', 'sans-serif'],
+            mono: ['JetBrains Mono', 'SF Mono', 'ui-monospace', 'monospace'],
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      background-color: #000000;
+      color: #f4f4f5;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+
+    /* OLED Range Slider */
+    input[type="range"].oled-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.16);
+      height: 4px;
+      border-radius: 9999px;
+      outline: none;
+    }
+    input[type="range"].oled-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #ffffff;
+      cursor: pointer;
+      box-shadow: 0 0 12px rgba(255, 255, 255, 0.5);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"].oled-slider::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+    }
+    input[type="range"].oled-slider::-moz-range-thumb {
+      width: 16px;
+      height: 16px;
+      border-radius: 9999px;
+      background: #ffffff;
+      border: none;
+      cursor: pointer;
+    }
+
+    /* Widget Shell Transitions */
+    .widget-shell {
+      transition: max-width 0.35s cubic-bezier(0.22, 1, 0.36, 1), min-height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+      box-shadow:
+        0 32px 96px -16px rgba(0, 0, 0, 0.98),
+        inset 0 1px 1px 0 rgba(255, 255, 255, 0.35),
+        inset 0 -1px 1px 0 rgba(255, 255, 255, 0.08);
+    }
+
+    /* Liquid Glass Window Layer */
+    .liquid-glass-pane {
+      background: linear-gradient(
+        135deg,
+        rgba(255, 255, 255, 0.13) 0%,
+        rgba(255, 255, 255, 0.03) 38%,
+        rgba(255, 255, 255, 0.01) 66%,
+        rgba(255, 255, 255, 0.08) 100%
+      );
+      backdrop-filter: blur(2px) saturate(135%);
+      -webkit-backdrop-filter: blur(2px) saturate(135%);
+      box-shadow:
+        inset 0 1.5px 0 0 rgba(255, 255, 255, 0.38),
+        inset 1px 0 0 0 rgba(255, 255, 255, 0.16),
+        inset -1px 0 0 0 rgba(255, 255, 255, 0.12),
+        inset 0 -1.5px 0 0 rgba(255, 255, 255, 0.15);
+    }
+    .glass-sheen {
+      background: linear-gradient(
+        118deg,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(255, 255, 255, 0.03) 24%,
+        rgba(255, 255, 255, 0) 45%,
+        rgba(255, 255, 255, 0) 76%,
+        rgba(255, 255, 255, 0.08) 100%
+      );
+    }
+
+    /* Active Pill */
+    .pill-active {
+      background: rgba(255, 255, 255, 0.96) !important;
+      color: #09090b !important;
+      border-color: rgba(255, 255, 255, 0.96) !important;
+      box-shadow: 0 0 16px rgba(255, 255, 255, 0.22);
+    }
+
+    /* Hero Time Sizes */
+    .hero-time-compact {
+      font-size: clamp(1.95rem, 8.8vw, 2.55rem);
+      line-height: 0.96;
+    }
+    .hero-time-large {
+      font-size: clamp(2.9rem, 12vw, 3.85rem);
+      line-height: 1;
+    }
+
+    /* Safe bottom padding so floating mobile UI never covers controls */
+    .controls-safe-bottom {
+      padding-bottom: 120px;
+    }
+
+    .step-ring-progress {
+      transition: stroke-dashoffset 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .wind-arrow {
+      transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+  </style>
+</head>
+<body class="min-h-screen w-full bg-black text-zinc-100 flex flex-col items-center justify-start p-4 sm:p-6 selection:bg-white/20">
+
+  <div class="w-full max-w-xl flex flex-col items-center gap-4 controls-safe-bottom">
+
+    <!-- TOP STATUS BAR (Hidden in Pure Mode) -->
+    <div id="top-bar" class="w-full flex items-center justify-between px-1">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="relative flex h-2 w-2 shrink-0">
+          <span id="status-ping" class="hidden absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+          <span id="status-dot" class="relative inline-flex rounded-full h-2 w-2 bg-sky-400"></span>
+        </span>
+        <span id="mode-label" class="text-[11px] font-medium uppercase tracking-[0.15em] text-zinc-400 truncate">
+          Simulation · Thunderstorm
+        </span>
+      </div>
+      <button id="btn-pure" type="button" class="px-3 py-1.5 rounded-full bg-white/[0.08] hover:bg-white/[0.15] border border-white/15 text-zinc-200 transition text-[11px] font-medium tracking-wide shrink-0">
+        Pure Mode
+      </button>
+    </div>
+
+    <!-- LIQUID GLASS WIDGET FRAME -->
+    <div id="widget-frame" class="widget-shell relative w-full max-w-[460px] min-h-[168px] rounded-[30px] overflow-hidden border border-white/[0.22] bg-black select-none cursor-default" title="Double-tap in Pure Mode to restore controls">
+
+      <!-- Layer 1: Outside Weather & Sky Canvas -->
+      <canvas id="weatherCanvas" class="absolute inset-0 w-full h-full block"></canvas>
+
+      <!-- Layer 2: Liquid Glass Pane -->
+      <div class="liquid-glass-pane pointer-events-none absolute inset-0 rounded-[30px]"></div>
+      <div class="glass-sheen pointer-events-none absolute inset-0 rounded-[30px]"></div>
+
+      <!-- Layer 3: On-Glass Water Droplets, Trails, Frost & Mist Canvas -->
+      <canvas id="glassCanvas" class="pointer-events-none absolute inset-0 w-full h-full block"></canvas>
+
+      <!-- Subtle Contrast Vignette -->
+      <div class="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/38 via-black/10 to-black/48"></div>
+
+      <!-- Layer 4: Foreground UI ON TOP of the Glass -->
+      <div id="widget-content" class="relative z-10 w-full h-full px-4 py-3 sm:px-5 sm:py-3.5 flex flex-col justify-between gap-1.5">
+
+        <!-- TOP HEADER BAR -->
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex flex-col gap-0.5 min-w-0">
+            <div class="flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-semibold tracking-[0.11em] uppercase text-white/95 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)] truncate">
+              <svg class="w-3 h-3 opacity-90 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M5.05 4.05a7 7 0 119.9 9.9L10 18.9l-4.95-4.95a7 7 0 010-9.9zM10 11a2 2 0 100-4 2 2 0 000 4z" clip-rule="evenodd"></path>
+              </svg>
+              <span id="widget-location" class="truncate">Nala Sopara, Vasai-Virar</span>
+            </div>
+            <span id="widget-coords" class="pl-[18px] font-mono tabular-nums text-[9.5px] sm:text-[10px] tracking-[0.05em] text-white/75 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+              19.4154° N, 72.8256° E
+            </span>
+          </div>
+
+          <div class="flex items-center gap-1.5 shrink-0">
+            <!-- Battery Indicator -->
+            <div id="widget-battery" class="hidden items-center gap-1 px-2 py-0.5 rounded-full text-[9.5px] font-mono tabular-nums bg-white/[0.1] backdrop-blur-md border border-white/15 text-white/90">
+              <svg id="widget-battery-icon" class="w-3 h-3 text-emerald-300" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <rect x="2" y="7" width="16" height="10" rx="2" ry="2"></rect>
+                <line x1="22" y1="11" x2="22" y2="13"></line>
+              </svg>
+              <span id="widget-battery-text">--%</span>
+            </div>
+            <div id="widget-badge" class="px-2.5 py-0.5 rounded-full text-[9.5px] sm:text-[10px] font-medium tracking-widest uppercase bg-white/[0.14] backdrop-blur-md border border-white/25 text-white/95 shadow-sm">
+              NIGHT
+            </div>
+          </div>
+        </div>
+
+        <!-- HERO TIME CENTERPIECE + BORDERLESS STEP COUNTER -->
+        <div class="flex items-center justify-between gap-3 my-auto">
+          <div class="flex flex-col min-w-0">
+            <!-- Date above Hero Time (Complete EEE DD MMM YYYY, HH:MM:SS format with zero truncation) -->
+            <div id="widget-date" class="font-mono tabular-nums text-[11px] sm:text-[12px] font-medium tracking-[0.06em] text-white/85 drop-shadow-[0_1px_6px_rgba(0,0,0,0.95)] whitespace-nowrap">
+              Thu 17 Dec 2026,
+            </div>
+            <!-- Prominent Hero Clock -->
+            <div id="widget-time" class="hero-time-compact font-mono tabular-nums font-bold text-white tracking-tight drop-shadow-[0_4px_18px_rgba(0,0,0,0.95)] whitespace-nowrap">
+              20:40:00
+            </div>
+          </div>
+
+          <!-- BORDERLESS, BACKGROUND-FREE STEP COUNTER (Full dimensions & details preserved) -->
+          <div class="shrink-0 flex items-center gap-2.5 drop-shadow-[0_2px_10px_rgba(0,0,0,0.95)]">
+            <div class="relative w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center shrink-0">
+              <svg class="w-10 h-10 sm:w-11 sm:h-11 -rotate-90" viewBox="0 0 36 36">
+                <circle cx="18" cy="18" r="15" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2.6"></circle>
+                <circle id="step-ring-circle" class="step-ring-progress" cx="18" cy="18" r="15" fill="none" stroke="#34d399" stroke-width="2.6" stroke-linecap="round" stroke-dasharray="94.248" stroke-dashoffset="94.248"></circle>
+              </svg>
+              <svg class="w-4 h-4 text-emerald-300 absolute" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M13 4a1 1 0 100-2 1 1 0 000 2zm-2 4l-2 5 4 2-1 5m4-7l2 3h3M9 8l3-1 3 3"></path>
+              </svg>
+            </div>
+            <div class="flex flex-col leading-tight">
+              <div class="flex items-center gap-1.5">
+                <span id="widget-steps" class="font-mono tabular-nums text-[14px] sm:text-[15px] font-semibold text-white">0</span>
+                <span id="widget-step-dot" class="w-1.5 h-1.5 rounded-full bg-zinc-400" title="Sensor Status"></span>
+              </div>
+              <span id="widget-step-meta" class="font-mono tabular-nums text-[9.5px] sm:text-[10px] text-white/85 whitespace-nowrap">0.00 km · 0 kcal</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- WEATHER & AMBIENT METRICS + SUN ARC -->
+        <div class="flex flex-col gap-1.5">
+          <!-- Weather Row (untruncated) -->
+          <div class="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1 text-[10.5px] sm:text-[11.5px] text-white/95 drop-shadow-[0_1px_8px_rgba(0,0,0,0.95)]">
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span id="widget-weather-core" class="font-medium">20°C · Thunderstorm · 96%</span>
+              <span class="inline-flex items-center gap-1 text-white/85">
+                <span id="widget-aqi-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]"></span>
+                <span id="widget-aqi-text" class="font-mono tabular-nums text-[10px]">AQI 22 · Good</span>
+              </span>
+            </div>
+            <div class="inline-flex items-center gap-1 font-mono tabular-nums text-[10px] text-white/85">
+              <span id="widget-wind-text">38 km/h</span>
+              <svg id="widget-wind-arrow" class="wind-arrow w-3 h-3 text-white/90" fill="currentColor" viewBox="0 0 24 24" style="transform: rotate(255deg);">
+                <path d="M12 2L4.5 20.29l.71.71L12 18l6.79 3 .71-.71z"></path>
+              </svg>
+            </div>
+          </div>
+
+          <!-- Hairline Sun Arc + Countdown -->
+          <div class="flex items-center gap-2.5">
+            <div class="relative flex-1 h-[10px] flex items-center">
+              <svg class="w-full h-3 overflow-visible" viewBox="0 0 120 12" preserveAspectRatio="none">
+                <path d="M 0 10 Q 60 -2 120 10" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="1"></path>
+                <path id="sun-arc-progress" d="M 0 10 Q 60 -2 120 10" fill="none" stroke="rgba(255,220,145,0.85)" stroke-width="1.2" stroke-dasharray="126" stroke-dashoffset="63"></path>
+                <circle id="sun-arc-dot" cx="60" cy="4" r="2.2" fill="#fff4d6"></circle>
+              </svg>
+            </div>
+            <span id="sun-countdown" class="font-mono tabular-nums text-[9.5px] text-white/80 shrink-0 drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]">
+              Sunrise in 9h 50m
+            </span>
+          </div>
+
+          <!-- Large 4x4 Only: 4-Column Hourly Forecast Strip -->
+          <div id="hourly-strip" class="hidden grid-cols-4 gap-2 pt-2"></div>
+        </div>
+
+      </div>
+
+      <!-- Exit Pure Mode button -->
+      <button id="btn-exit-pure" type="button" class="hidden absolute top-3 right-3 z-20 px-2.5 py-1 rounded-full bg-black/60 hover:bg-black/85 backdrop-blur-md border border-white/25 text-[10px] uppercase tracking-widest text-white/90 transition">
+        Controls
+      </button>
+    </div>
+
+    <!-- CONTROLS DOCK -->
+    <div id="control-dock" class="w-full rounded-[28px] bg-zinc-950/95 backdrop-blur-xl border border-white/[0.1] p-4 sm:p-5 flex flex-col gap-4">
+
+      <!-- Mode & Size -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-1 p-1 rounded-full bg-white/[0.05] border border-white/[0.08]">
+          <button id="btn-mode-live" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-medium text-zinc-400 hover:text-white transition">Live Weather</button>
+          <button id="btn-mode-sim" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-medium transition pill-active">Simulation</button>
+        </div>
+
+        <div class="flex items-center gap-1 p-1 rounded-full bg-white/[0.05] border border-white/[0.08]">
+          <button id="btn-size-compact" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-medium transition pill-active">Compact 4×2</button>
+          <button id="btn-size-large" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-medium text-zinc-400 hover:text-white transition">Large 4×4</button>
+        </div>
+      </div>
+
+      <!-- Weather Conditions -->
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] uppercase tracking-[0.15em] text-zinc-400 font-medium">Weather Condition</span>
+          <button id="btn-refresh-live" type="button" class="text-[11px] text-zinc-400 hover:text-white transition flex items-center gap-1">
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+            </svg>
+            Sync GPS
+          </button>
+        </div>
+        <div id="weather-pills" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Time of Day -->
+      <div class="flex flex-col gap-2">
+        <span class="text-[11px] uppercase tracking-[0.15em] text-zinc-400 font-medium">Time of Day Ambience</span>
+        <div id="time-pills" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- Waterlogging / Snow Accumulation (Single clean Auto button) -->
+      <div class="flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <span class="text-[11px] uppercase tracking-[0.15em] text-zinc-400 font-medium">Waterlogging / Snow Accumulation</span>
+          <button id="btn-accum-auto" type="button" class="text-[10.5px] font-mono tabular-nums px-2.5 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 transition">Auto</button>
+        </div>
+        <input id="slider-accum" type="range" min="0" max="100" value="72" class="oled-slider w-full" />
+      </div>
+
+      <!-- Live Step Tracking Controls -->
+      <div class="pt-3 border-t border-white/[0.08] flex flex-col gap-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] uppercase tracking-[0.15em] text-zinc-400 font-medium">Live Step Track</span>
+            <span id="sensor-status" class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/[0.07] text-zinc-300 border border-white/10">Standby</span>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11px] text-zinc-400">
+            <label for="input-step-goal">Goal:</label>
+            <input id="input-step-goal" type="number" min="500" max="100000" step="500" value="10000" class="w-20 px-2 py-0.5 rounded-lg bg-white/[0.06] border border-white/15 text-white font-mono text-xs text-right outline-none focus:border-emerald-400" />
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+          <button id="btn-enable-sensor" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-medium bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 transition">
+            Enable Live Sensor
+          </button>
+          <button id="btn-sim-steps" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-medium bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-zinc-200 transition">
+            + Simulate Step Burst (+50)
+          </button>
+          <button id="btn-reset-steps" type="button" class="px-3 py-1.5 rounded-full text-[11px] font-medium bg-white/[0.04] hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/30 text-zinc-400 hover:text-rose-200 transition">
+            Reset Steps
+          </button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Inline Toast Notification -->
+    <div id="toast-msg" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900/95 border border-white/20 text-xs text-white shadow-2xl backdrop-blur-md"></div>
+
+  </div>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // ==========================================
+      // 1. STATE & CONSTANTS
+      // ==========================================
+      const DEFAULT_LOCATION = {
+        lat: 19.4154,
+        lon: 72.8256,
+        name: 'Nala Sopara, Vasai-Virar',
+      };
+
+      const WEATHER_TYPES = [
+        { id: 'clear', label: 'Clear', temp: 24, hum: 58, wind: 11, windDir: 45, aqi: 72, autoAccum: 0 },
+        { id: 'cloudy', label: 'Cloudy', temp: 23, hum: 72, wind: 15, windDir: 110, aqi: 85, autoAccum: 0 },
+        { id: 'light-rain', label: 'Light Rain', temp: 22, hum: 84, wind: 19, windDir: 215, aqi: 38, autoAccum: 20 },
+        { id: 'heavy-rain', label: 'Heavy Rain', temp: 21, hum: 92, wind: 28, windDir: 235, aqi: 24, autoAccum: 52 },
+        { id: 'thunderstorm', label: 'Thunderstorm', temp: 20, hum: 96, wind: 38, windDir: 255, aqi: 22, autoAccum: 72 },
+        { id: 'fog', label: 'Fog', temp: 19, hum: 94, wind: 6, windDir: 20, aqi: 162, autoAccum: 0 },
+        { id: 'snow', label: 'Snow', temp: -2, hum: 82, wind: 15, windDir: 340, aqi: 31, autoAccum: 48 },
+        { id: 'heatwave', label: 'Heatwave', temp: 41, hum: 28, wind: 10, windDir: 90, aqi: 128, autoAccum: 0 },
+        { id: 'windy', label: 'Windy', temp: 29, hum: 34, wind: 46, windDir: 290, aqi: 112, autoAccum: 0 },
+      ];
+
+      const TIME_MODES = [
+        { id: 'live', label: 'Live' },
+        { id: 'dawn', label: 'Dawn' },
+        { id: 'day', label: 'Day' },
+        { id: 'sunset', label: 'Sunset' },
+        { id: 'night', label: 'Night' },
+      ];
+
+      const SKY_PALETTES = {
+        night: ['#000000', '#040916', '#0c162b'],
+        dawn: ['#1c1833', '#492b4c', '#8c535a'],
+        day: ['#1b4175', '#2d68ab', '#5690c9'],
+        sunset: ['#1f162e', '#692d3e', '#c7663a'],
+      };
+
+      const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+      const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+      // Default directly to Thunderstorm at Night in Simulation mode so animations are obvious immediately
+      const state = {
+        mode: 'sim',
+        weather: 'thunderstorm',
+        timeMode: 'night',
+        accumAuto: true,
+        accumTarget: 72,
+        accumCurrent: 68,
+        locationName: DEFAULT_LOCATION.name,
+        lat: DEFAULT_LOCATION.lat,
+        lon: DEFAULT_LOCATION.lon,
+        tempC: 20,
+        humidity: 96,
+        windKmh: 38,
+        windDir: 255,
+        aqi: 22,
+        hourlyForecast: [],
+        conditionLabel: 'Thunderstorm',
+        pureMode: false,
+        sizeMode: 'compact',
+        lightningAlpha: 0,
+        lightningCooldown: 1.4,
+        lightningBolts: [],
+        steps: 0,
+        stepGoal: 10000,
+        sensorActive: false,
+        sensorMode: 'Standby',
+      };
+
+      // ==========================================
+      // 2. DOM REFERENCES
+      // ==========================================
+      const weatherCanvas = document.getElementById('weatherCanvas');
+      const ctx = weatherCanvas.getContext('2d');
+      const glassCanvas = document.getElementById('glassCanvas');
+      const gctx = glassCanvas.getContext('2d');
+      const widgetFrame = document.getElementById('widget-frame');
+
+      const elDate = document.getElementById('widget-date');
+      const elTime = document.getElementById('widget-time');
+      const elWeatherCore = document.getElementById('widget-weather-core');
+      const elWindText = document.getElementById('widget-wind-text');
+      const elWindArrow = document.getElementById('widget-wind-arrow');
+      const elLocation = document.getElementById('widget-location');
+      const elCoords = document.getElementById('widget-coords');
+      const elAqiDot = document.getElementById('widget-aqi-dot');
+      const elAqiText = document.getElementById('widget-aqi-text');
+      const elBatteryWrap = document.getElementById('widget-battery');
+      const elBatteryText = document.getElementById('widget-battery-text');
+      const elBatteryIcon = document.getElementById('widget-battery-icon');
+      const elHourlyStrip = document.getElementById('hourly-strip');
+      const elSunArcProgress = document.getElementById('sun-arc-progress');
+      const elSunArcDot = document.getElementById('sun-arc-dot');
+      const elSunCountdown = document.getElementById('sun-countdown');
+      const elBadge = document.getElementById('widget-badge');
+      const elModeLabel = document.getElementById('mode-label');
+      const elStatusDot = document.getElementById('status-dot');
+      const elStatusPing = document.getElementById('status-ping');
+      const elTopBar = document.getElementById('top-bar');
+      const elControlDock = document.getElementById('control-dock');
+      const btnExitPure = document.getElementById('btn-exit-pure');
+      const sliderAccum = document.getElementById('slider-accum');
+      const btnAccumAuto = document.getElementById('btn-accum-auto');
+      const toastEl = document.getElementById('toast-msg');
+
+      const elWidgetSteps = document.getElementById('widget-steps');
+      const elWidgetStepMeta = document.getElementById('widget-step-meta');
+      const elWidgetStepDot = document.getElementById('widget-step-dot');
+      const elStepRing = document.getElementById('step-ring-circle');
+      const elSensorStatus = document.getElementById('sensor-status');
+      const btnEnableSensor = document.getElementById('btn-enable-sensor');
+      const elInputGoal = document.getElementById('input-step-goal');
+
+      // Toast helper
+      let toastTimer = null;
+      function showToast(msg) {
+        if (!toastEl) return;
+        toastEl.textContent = msg;
+        toastEl.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.add('hidden'), 2600);
+      }
+
+      // ==========================================
+      // 3. FORMATTING & READOUT HELPERS
+      // ==========================================
+      function formatDatePart(d) {
+        return `${DAYS[d.getDay()]} ${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]} ${d.getFullYear()},`;
+      }
+      function formatTimePart(d) {
+        return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+      }
+      function formatCoords(lat, lon) {
+        const latDir = lat >= 0 ? 'N' : 'S';
+        const lonDir = lon >= 0 ? 'E' : 'W';
+        return `${Math.abs(lat).toFixed(4)}° ${latDir}, ${Math.abs(lon).toFixed(4)}° ${lonDir}`;
+      }
+      function getEffectiveTimePhase() {
+        if (state.timeMode !== 'live') return state.timeMode;
+        const h = new Date().getHours();
+        if (h >= 5 && h < 8) return 'dawn';
+        if (h >= 8 && h < 17) return 'day';
+        if (h >= 17 && h < 20) return 'sunset';
+        return 'night';
+      }
+      function getAqiMeta(aqi) {
+        if (aqi <= 50) return { label: 'Good', dot: 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.9)]' };
+        if (aqi <= 100) return { label: 'Moderate', dot: 'bg-amber-400 shadow-[0_0_6px_rgba(251,191,36,0.9)]' };
+        if (aqi <= 150) return { label: 'Sensitive', dot: 'bg-orange-400 shadow-[0_0_6px_rgba(251,146,60,0.9)]' };
+        return { label: 'Poor', dot: 'bg-rose-500 shadow-[0_0_6px_rgba(244,63,94,0.9)]' };
+      }
+      function getWeatherEmoji(id) {
+        const map = {
+          clear: '☀️', cloudy: '☁️', 'light-rain': '🌦️', 'heavy-rain': '🌧️',
+          thunderstorm: '⛈️', fog: '🌫️', snow: '❄️', heatwave: '🔥', windy: '💨',
+        };
+        return map[id] || '⛅';
+      }
+
+      function updateSunArc(nowDate) {
+        const totalMins = nowDate.getHours() * 60 + nowDate.getMinutes();
+        const sunrise = 6 * 60 + 30;
+        const sunset = 18 * 60 + 15;
+        let ratio = 0;
+        let label = '';
+        if (totalMins >= sunrise && totalMins <= sunset) {
+          ratio = (totalMins - sunrise) / (sunset - sunrise);
+          const rem = sunset - totalMins;
+          label = `Sunset in ${Math.floor(rem / 60)}h ${rem % 60}m`;
+        } else {
+          const nightLen = (24 * 60 - sunset) + sunrise;
+          const elapsed = totalMins > sunset ? (totalMins - sunset) : (24 * 60 - sunset + totalMins);
+          ratio = Math.min(1, Math.max(0, elapsed / nightLen));
+          const rem = totalMins < sunrise ? (sunrise - totalMins) : (24 * 60 - totalMins + sunrise);
+          label = `Sunrise in ${Math.floor(rem / 60)}h ${rem % 60}m`;
+        }
+        elSunArcProgress.setAttribute('stroke-dashoffset', String(126 * (1 - ratio)));
+        const t = ratio;
+        const x = (1 - t) * (1 - t) * 0 + 2 * (1 - t) * t * 60 + t * t * 120;
+        const y = (1 - t) * (1 - t) * 10 + 2 * (1 - t) * t * (-2) + t * t * 10;
+        elSunArcDot.setAttribute('cx', x.toFixed(1));
+        elSunArcDot.setAttribute('cy', y.toFixed(1));
+        elSunCountdown.textContent = label;
+      }
+
+      function renderHourlyForecast() {
+        const list = state.hourlyForecast.length
+          ? state.hourlyForecast
+          : [1, 2, 3, 4].map(offset => {
+              const hr = (new Date().getHours() + offset) % 24;
+              return {
+                time: `${String(hr).padStart(2, '0')}:00`,
+                temp: Math.round(state.tempC + (offset === 2 ? -1 : 0)),
+                rainProb: (state.weather.includes('rain') || state.weather === 'thunderstorm') ? 65 + offset * 5 : 10,
+                weatherId: state.weather,
+              };
+            });
+
+        elHourlyStrip.innerHTML = list.slice(0, 4).map(item => `
+          <div class="flex flex-col items-center justify-center gap-0.5 py-2 px-1 rounded-2xl bg-white/[0.07] border border-white/[0.12] backdrop-blur-sm">
+            <span class="font-mono text-[9.5px] text-white/75">${item.time}</span>
+            <span class="text-sm leading-none my-0.5">${getWeatherEmoji(item.weatherId)}</span>
+            <span class="font-mono text-[11px] font-semibold text-white">${item.temp}°</span>
+            <span class="font-mono text-[8.5px] text-sky-300/90">${item.rainProb}%</span>
+          </div>
+        `).join('');
+      }
+
+      function updateReadouts() {
+        const now = new Date();
+        elDate.textContent = formatDatePart(now);
+        elTime.textContent = formatTimePart(now);
+        elWeatherCore.textContent = `${Math.round(state.tempC)}°C · ${state.conditionLabel} · ${Math.round(state.humidity)}%`;
+        elWindText.textContent = `${Math.round(state.windKmh)} km/h`;
+        elWindArrow.style.transform = `rotate(${Math.round(state.windDir)}deg)`;
+        elLocation.textContent = state.locationName;
+        elCoords.textContent = formatCoords(state.lat, state.lon);
+        elBadge.textContent = getEffectiveTimePhase().toUpperCase();
+
+        const aqiMeta = getAqiMeta(state.aqi);
+        elAqiDot.className = `w-1.5 h-1.5 rounded-full ${aqiMeta.dot}`;
+        elAqiText.textContent = `AQI ${Math.round(state.aqi)} · ${aqiMeta.label}`;
+
+        updateSunArc(now);
+        if (state.sizeMode === 'large') renderHourlyForecast();
+      }
+
+      // Battery API (wrapped safely in try/catch)
+      function initBattery() {
+        try {
+          if (typeof navigator.getBattery !== 'function') return;
+          navigator.getBattery().then(battery => {
+            const updateBat = () => {
+              const pct = Math.round(battery.level * 100);
+              elBatteryText.textContent = `${pct}%`;
+              elBatteryIcon.classList.toggle('text-emerald-300', battery.charging || pct > 25);
+              elBatteryIcon.classList.toggle('text-rose-400', !battery.charging && pct <= 20);
+              elBatteryWrap.classList.remove('hidden');
+              elBatteryWrap.classList.add('inline-flex');
+            };
+            updateBat();
+            battery.addEventListener('levelchange', updateBat);
+            battery.addEventListener('chargingchange', updateBat);
+          }).catch(() => {});
+        } catch (e) {
+          // Gracefully ignore
+        }
+      }
+
+      // ==========================================
+      // 4. STEP COUNTER (localStorage + DeviceMotionEvent)
+      // ==========================================
+      const STORAGE_KEY_STEPS = 'ambient_widget_steps_v2';
+      const STORAGE_KEY_GOAL = 'ambient_widget_step_goal_v2';
+
+      function getTodayKey() {
+        const d = new Date();
+        return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      }
+
+      function loadStepData() {
+        try {
+          const savedGoal = Number(localStorage.getItem(STORAGE_KEY_GOAL));
+          if (savedGoal >= 500) {
+            state.stepGoal = savedGoal;
+            elInputGoal.value = String(savedGoal);
+          }
+          const raw = localStorage.getItem(STORAGE_KEY_STEPS);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed.date === getTodayKey() && Number.isFinite(parsed.count)) {
+              state.steps = parsed.count;
+            }
+          }
+        } catch (e) {
+          // Ignore storage errors
+        }
+        updateStepUI();
+      }
+
+      function saveStepData() {
+        try {
+          localStorage.setItem(STORAGE_KEY_STEPS, JSON.stringify({ date: getTodayKey(), count: state.steps }));
+          localStorage.setItem(STORAGE_KEY_GOAL, String(state.stepGoal));
+        } catch (e) {
+          // Ignore storage errors
+        }
+      }
+
+      function updateStepUI() {
+        elWidgetSteps.textContent = state.steps.toLocaleString();
+        const distKm = (state.steps * 0.000762).toFixed(2);
+        const kcal = Math.round(state.steps * 0.04);
+        elWidgetStepMeta.textContent = `${distKm} km · ${kcal} kcal`;
+
+        const circumference = 2 * Math.PI * 15;
+        const ratio = Math.min(1, state.steps / Math.max(1, state.stepGoal));
+        elStepRing.style.strokeDashoffset = String(circumference * (1 - ratio));
+
+        elSensorStatus.textContent = state.sensorMode;
+        if (state.sensorMode === 'Live Sensor') {
+          elWidgetStepDot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse';
+          elSensorStatus.className = 'px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-500/20 text-emerald-200 border border-emerald-400/30';
+        } else if (state.sensorMode === 'Manual') {
+          elWidgetStepDot.className = 'w-1.5 h-1.5 rounded-full bg-sky-400';
+          elSensorStatus.className = 'px-2 py-0.5 rounded-full text-[10px] font-medium bg-sky-500/20 text-sky-200 border border-sky-400/30';
+        } else {
+          elWidgetStepDot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-400';
+          elSensorStatus.className = 'px-2 py-0.5 rounded-full text-[10px] font-medium bg-white/[0.07] text-zinc-300 border border-white/10';
+        }
+      }
+
+      let lastStepTimestamp = 0;
+      let accelEMA = 9.81;
+      let isPeakArmed = true;
+
+      function handleDeviceMotion(event) {
+        try {
+          const acc = event.accelerationIncludingGravity || event.acceleration;
+          if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+          const mag = Math.sqrt(acc.x * acc.x + acc.y * acc.y + acc.z * acc.z);
+          accelEMA = accelEMA * 0.85 + mag * 0.15;
+          const delta = mag - accelEMA;
+          const now = performance.now();
+          if (delta > 1.9 && isPeakArmed && (now - lastStepTimestamp) > 280) {
+            isPeakArmed = false;
+            lastStepTimestamp = now;
+            state.steps += 1;
+            saveStepData();
+            updateStepUI();
+          } else if (delta < 0.6) {
+            isPeakArmed = true;
+          }
+        } catch (e) {
+          // Ignore sensor glitches
+        }
+      }
+
+      async function toggleLiveStepSensor() {
+        try {
+          if (state.sensorActive) {
+            window.removeEventListener('devicemotion', handleDeviceMotion);
+            state.sensorActive = false;
+            state.sensorMode = 'Standby';
+            btnEnableSensor.textContent = 'Enable Live Sensor';
+            updateStepUI();
+            showToast('Live motion sensor paused.');
+            return;
+          }
+          if (typeof DeviceMotionEvent === 'undefined') {
+            state.sensorMode = 'Manual';
+            updateStepUI();
+            showToast('Motion sensor unavailable. Use +50 Simulate.');
+            return;
+          }
+          if (typeof DeviceMotionEvent.requestPermission === 'function') {
+            const perm = await DeviceMotionEvent.requestPermission();
+            if (perm !== 'granted') {
+              showToast('Motion sensor permission denied.');
+              return;
+            }
+          }
+          window.addEventListener('devicemotion', handleDeviceMotion);
+          state.sensorActive = true;
+          state.sensorMode = 'Live Sensor';
+          btnEnableSensor.textContent = 'Pause Live Sensor';
+          updateStepUI();
+          showToast('Live accelerometer step tracking enabled.');
+        } catch (e) {
+          state.sensorMode = 'Manual';
+          updateStepUI();
+          showToast('Could not enable sensor. Use +50 Simulate.');
+        }
+      }
+
+      btnEnableSensor.addEventListener('click', toggleLiveStepSensor);
+      document.getElementById('btn-sim-steps').addEventListener('click', () => {
+        state.steps += 50;
+        if (!state.sensorActive) state.sensorMode = 'Manual';
+        saveStepData();
+        updateStepUI();
+      });
+      document.getElementById('btn-reset-steps').addEventListener('click', () => {
+        state.steps = 0;
+        saveStepData();
+        updateStepUI();
+        showToast('Daily steps reset to 0.');
+      });
+      elInputGoal.addEventListener('change', (e) => {
+        const val = Math.max(500, Number(e.target.value) || 10000);
+        state.stepGoal = val;
+        e.target.value = String(val);
+        saveStepData();
+        updateStepUI();
+      });
+
+      // ==========================================
+      // 5. LIVE WEATHER (OPEN-METEO)
+      // ==========================================
+      function mapWmoCode(code) {
+        if (code === 0) return { id: 'clear', label: 'Clear' };
+        if (code === 1 || code === 2 || code === 3) return { id: 'cloudy', label: 'Cloudy' };
+        if (code === 45 || code === 48) return { id: 'fog', label: 'Fog' };
+        if ((code >= 51 && code <= 57) || code === 61 || code === 80) return { id: 'light-rain', label: 'Light Rain' };
+        if ((code >= 63 && code <= 67) || code === 81 || code === 82) return { id: 'heavy-rain', label: 'Heavy Rain' };
+        if ((code >= 71 && code <= 77) || code === 85 || code === 86) return { id: 'snow', label: 'Snow' };
+        if (code >= 95 && code <= 99) return { id: 'thunderstorm', label: 'Thunderstorm' };
+        return { id: 'cloudy', label: 'Cloudy' };
+      }
+
+      async function fetchLiveWeather(lat, lon, labelName) {
+        try {
+          elModeLabel.textContent = 'Syncing Live Weather...';
+          const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m,wind_direction_10m&hourly=temperature_2m,precipitation_probability,weather_code&forecast_days=1`;
+          const aqiUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${lat}&longitude=${lon}&current=us_aqi`;
+
+          const [res, aqiRes] = await Promise.all([
+            fetch(url),
+            fetch(aqiUrl).catch(() => null),
+          ]);
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const data = await res.json();
+          const c = data.current;
+          const mapped = mapWmoCode(c.weather_code);
+
+          state.locationName = labelName;
+          state.lat = lat;
+          state.lon = lon;
+          state.tempC = c.temperature_2m;
+          state.humidity = c.relative_humidity_2m;
+          state.windKmh = c.wind_speed_10m;
+          state.windDir = c.wind_direction_10m ?? 45;
+          state.weather = (c.temperature_2m >= 38 && mapped.id === 'clear') ? 'heatwave' : mapped.id;
+          state.conditionLabel = state.weather === 'heatwave' ? 'Heatwave' : mapped.label;
+
+          if (aqiRes && aqiRes.ok) {
+            const aqiData = await aqiRes.json();
+            if (aqiData.current && Number.isFinite(aqiData.current.us_aqi)) {
+              state.aqi = aqiData.current.us_aqi;
+            }
+          }
+
+          if (data.hourly && Array.isArray(data.hourly.time)) {
+            const curHour = new Date().getHours();
+            const startIdx = Math.min(curHour + 1, Math.max(0, data.hourly.time.length - 4));
+            state.hourlyForecast = [0, 1, 2, 3].map(i => {
+              const idx = Math.max(0, startIdx + i);
+              const tStr = (data.hourly.time[idx] || '').slice(11, 16) || '00:00';
+              return {
+                time: tStr,
+                temp: Math.round(data.hourly.temperature_2m[idx] ?? state.tempC),
+                rainProb: Math.round(data.hourly.precipitation_probability[idx] ?? 0),
+                weatherId: mapWmoCode(data.hourly.weather_code[idx] ?? 0).id,
+              };
+            });
+          }
+
+          const meta = WEATHER_TYPES.find(w => w.id === state.weather) || WEATHER_TYPES[0];
+          if (state.accumAuto) {
+            state.accumTarget = meta.autoAccum;
+            sliderAccum.value = String(Math.round(state.accumTarget));
+            btnAccumAuto.textContent = 'Auto';
+          }
+
+          elStatusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-emerald-500';
+          elStatusPing.className = 'animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75';
+          elModeLabel.textContent = `Live · ${labelName}`;
+          syncActivePills();
+          updateReadouts();
+        } catch (err) {
+          elStatusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-amber-400';
+          elStatusPing.className = 'hidden';
+          elModeLabel.textContent = `Offline · ${labelName}`;
+          updateReadouts();
+        }
+      }
+
+      function syncLiveGPS() {
+        state.mode = 'live';
+        syncActivePills();
+        try {
+          if (navigator.geolocation) {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => fetchLiveWeather(pos.coords.latitude, pos.coords.longitude, 'Current Location'),
+              () => fetchLiveWeather(DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lon, DEFAULT_LOCATION.name),
+              { timeout: 4500 }
+            );
+          } else {
+            fetchLiveWeather(DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lon, DEFAULT_LOCATION.name);
+          }
+        } catch (e) {
+          fetchLiveWeather(DEFAULT_LOCATION.lat, DEFAULT_LOCATION.lon, DEFAULT_LOCATION.name);
+        }
+      }
+
+      // ==========================================
+      // 6. SIMULATION & CONTROL WIRING
+      // ==========================================
+      const weatherPillsContainer = document.getElementById('weather-pills');
+      const timePillsContainer = document.getElementById('time-pills');
+
+      WEATHER_TYPES.forEach(w => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.weather = w.id;
+        btn.className = 'px-2.5 py-1.5 rounded-full text-[11px] font-medium border border-white/10 bg-white/[0.05] text-zinc-300 hover:bg-white/[0.12] hover:text-white transition';
+        btn.textContent = w.label;
+        btn.addEventListener('click', () => {
+          state.mode = 'sim';
+          state.weather = w.id;
+          state.tempC = w.temp;
+          state.humidity = w.hum;
+          state.windKmh = w.wind;
+          state.windDir = w.windDir;
+          state.aqi = w.aqi;
+          state.hourlyForecast = [];
+          state.conditionLabel = w.label;
+          if (state.accumAuto) {
+            state.accumTarget = w.autoAccum;
+            sliderAccum.value = String(Math.round(state.accumTarget));
+            btnAccumAuto.textContent = 'Auto';
+          }
+          elStatusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-sky-400';
+          elStatusPing.className = 'hidden';
+          elModeLabel.textContent = `Simulation · ${w.label}`;
+          syncActivePills();
+          updateReadouts();
+        });
+        weatherPillsContainer.appendChild(btn);
+      });
+
+      TIME_MODES.forEach(t => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.dataset.time = t.id;
+        btn.className = 'px-2.5 py-1.5 rounded-full text-[11px] font-medium border border-white/10 bg-white/[0.05] text-zinc-300 hover:bg-white/[0.12] hover:text-white transition';
+        btn.textContent = t.label;
+        btn.addEventListener('click', () => {
+          state.timeMode = t.id;
+          syncActivePills();
+          updateReadouts();
+        });
+        timePillsContainer.appendChild(btn);
+      });
+
+      function syncActivePills() {
+        document.getElementById('btn-mode-live').classList.toggle('pill-active', state.mode === 'live');
+        document.getElementById('btn-mode-sim').classList.toggle('pill-active', state.mode === 'sim');
+        weatherPillsContainer.querySelectorAll('button').forEach(b => {
+          b.classList.toggle('pill-active', b.dataset.weather === state.weather);
+        });
+        timePillsContainer.querySelectorAll('button').forEach(b => {
+          b.classList.toggle('pill-active', b.dataset.time === state.timeMode);
+        });
+      }
+
+      document.getElementById('btn-mode-live').addEventListener('click', syncLiveGPS);
+      document.getElementById('btn-mode-sim').addEventListener('click', () => {
+        state.mode = 'sim';
+        elStatusDot.className = 'relative inline-flex rounded-full h-2 w-2 bg-sky-400';
+        elStatusPing.className = 'hidden';
+        elModeLabel.textContent = `Simulation · ${state.conditionLabel}`;
+        syncActivePills();
+      });
+      document.getElementById('btn-refresh-live').addEventListener('click', syncLiveGPS);
+
+      // Size toggles
+      const btnCompact = document.getElementById('btn-size-compact');
+      const btnLarge = document.getElementById('btn-size-large');
+      const elWidgetContent = document.getElementById('widget-content');
+      btnCompact.addEventListener('click', () => {
+        state.sizeMode = 'compact';
+        widgetFrame.classList.remove('max-w-[420px]', 'min-h-[380px]');
+        widgetFrame.classList.add('max-w-[460px]', 'min-h-[168px]');
+        elWidgetContent.classList.remove('p-4', 'sm:p-5', 'gap-3');
+        elWidgetContent.classList.add('px-4', 'py-3', 'sm:px-5', 'sm:py-3.5', 'gap-1.5');
+        elTime.classList.remove('hero-time-large');
+        elTime.classList.add('hero-time-compact');
+        elHourlyStrip.classList.add('hidden');
+        elHourlyStrip.classList.remove('grid');
+        btnCompact.classList.add('pill-active');
+        btnLarge.classList.remove('pill-active');
+      });
+      btnLarge.addEventListener('click', () => {
+        state.sizeMode = 'large';
+        widgetFrame.classList.remove('max-w-[460px]', 'min-h-[168px]');
+        widgetFrame.classList.add('max-w-[420px]', 'min-h-[380px]');
+        elWidgetContent.classList.remove('px-4', 'py-3', 'sm:px-5', 'sm:py-3.5', 'gap-1.5');
+        elWidgetContent.classList.add('p-4', 'sm:p-5', 'gap-3');
+        elTime.classList.remove('hero-time-compact');
+        elTime.classList.add('hero-time-large');
+        elHourlyStrip.classList.remove('hidden');
+        elHourlyStrip.classList.add('grid');
+        renderHourlyForecast();
+        btnLarge.classList.add('pill-active');
+        btnCompact.classList.remove('pill-active');
+      });
+
+      // Pure Mode toggle (double-tap widget to exit)
+      function setPureMode(on) {
+        state.pureMode = on;
+        elTopBar.classList.toggle('hidden', on);
+        elControlDock.classList.toggle('hidden', on);
+        btnExitPure.classList.toggle('hidden', !on);
+      }
+      document.getElementById('btn-pure').addEventListener('click', () => setPureMode(true));
+      btnExitPure.addEventListener('click', () => setPureMode(false));
+      widgetFrame.addEventListener('dblclick', () => {
+        if (state.pureMode) setPureMode(false);
+      });
+
+      // Waterlogging slider + single Auto button
+      sliderAccum.addEventListener('input', (e) => {
+        state.accumAuto = false;
+        state.accumTarget = Number(e.target.value);
+        btnAccumAuto.textContent = `${state.accumTarget}%`;
+      });
+      btnAccumAuto.addEventListener('click', () => {
+        state.accumAuto = true;
+        const meta = WEATHER_TYPES.find(w => w.id === state.weather) || WEATHER_TYPES[0];
+        state.accumTarget = meta.autoAccum;
+        sliderAccum.value = String(Math.round(state.accumTarget));
+        btnAccumAuto.textContent = 'Auto';
+      });
+
+      // ==========================================
+      // 7. RELIABLE CANVAS SIZING (ResizeObserver)
+      // ==========================================
+      let width = 460;
+      let height = 250;
+      let dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      function resizeCanvases() {
+        const rect = widgetFrame.getBoundingClientRect();
+        width = Math.max(120, rect.width || 460);
+        height = Math.max(120, rect.height || 250);
+        dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+        weatherCanvas.width = Math.floor(width * dpr);
+        weatherCanvas.height = Math.floor(height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        glassCanvas.width = Math.floor(width * dpr);
+        glassCanvas.height = Math.floor(height * dpr);
+        gctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      if (typeof ResizeObserver !== 'undefined') {
+        const ro = new ResizeObserver(resizeCanvases);
+        ro.observe(widgetFrame);
+      }
+      window.addEventListener('resize', resizeCanvases);
+      resizeCanvases();
+
+      // ==========================================
+      // 8. PARTICLE POOLS
+      // ==========================================
+      const stars = Array.from({ length: 65 }, () => ({
+        x: Math.random(),
+        y: Math.random() * 0.78,
+        r: Math.random() * 1.3 + 0.35,
+        phase: Math.random() * Math.PI * 2,
+        speed: Math.random() * 1.6 + 0.6,
+      }));
+
+      const clouds = Array.from({ length: 7 }, (_, i) => ({
+        x: (i / 7) * 1.4 - 0.2,
+        y: 0.1 + (i % 3) * 0.15 + Math.random() * 0.06,
+        w: 0.34 + Math.random() * 0.24,
+        h: 0.18 + Math.random() * 0.12,
+        speed: 0.012 + Math.random() * 0.016,
+      }));
+
+      const raindrops = Array.from({ length: 135 }, () => {
+        const depth = 0.45 + Math.random() * 0.75;
+        return {
+          x: Math.random() * 1.25,
+          y: Math.random(),
+          size: (1.5 + Math.random() * 1.9) * depth,
+          len: (9 + Math.random() * 13) * depth,
+          speed: (0.62 + Math.random() * 0.45) * depth,
+          alpha: (0.25 + Math.random() * 0.42) * depth,
+        };
+      });
+
+      const ripples = [];
+      const glassDrops = [];
+      const glassSplashes = [];
+
+      const frostCrystals = Array.from({ length: 22 }, (_, i) => {
+        const edge = i % 4;
+        return {
+          x: edge === 0 ? Math.random() * 0.16 : edge === 1 ? 0.84 + Math.random() * 0.16 : Math.random(),
+          y: edge === 2 ? Math.random() * 0.22 : edge === 3 ? 0.78 + Math.random() * 0.22 : Math.random(),
+          r: 8 + Math.random() * 18,
+          alpha: 0.06 + Math.random() * 0.1,
+        };
+      });
+
+      const snowflakes = Array.from({ length: 80 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        r: 1 + Math.random() * 2.5,
+        speed: 0.09 + Math.random() * 0.14,
+        sway: Math.random() * Math.PI * 2,
+      }));
+
+      const dustStreaks = Array.from({ length: 50 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        len: 30 + Math.random() * 70,
+        speed: 0.75 + Math.random() * 1.1,
+        alpha: 0.12 + Math.random() * 0.28,
+      }));
+
+      function spawnGlassDrop(isHeavy) {
+        const targetR = isHeavy ? (2.6 + Math.random() * 3.8) : (1.8 + Math.random() * 2.6);
+        const drop = {
+          x: 0.05 + Math.random() * 0.9,
+          y: 0.05 + Math.random() * 0.78,
+          r: 0.5,
+          targetR,
+          vy: 0,
+          wobblePhase: Math.random() * Math.PI * 2,
+          sliding: false,
+          life: 0,
+          maxLife: 3.5 + Math.random() * 4.2,
+          trail: [],
+        };
+        glassDrops.push(drop);
+        glassSplashes.push({ x: drop.x, y: drop.y, r: 1.5, maxR: targetR * 3.2, alpha: 0.55 });
+      }
+
+      function generateLightningBolt(startX) {
+        const segments = [];
+        let cx = startX;
+        let cy = 0;
+        const targetY = height * 0.88;
+        while (cy < targetY) {
+          const nx = cx + (Math.random() - 0.5) * 44;
+          const ny = cy + 16 + Math.random() * 24;
+          segments.push({ x1: cx, y1: cy, x2: nx, y2: ny, w: 2.2 });
+          if (Math.random() < 0.3) {
+            let bx = nx;
+            let by = ny;
+            for (let b = 0; b < 3; b++) {
+              const bnx = bx + (Math.random() - 0.5) * 34;
+              const bny = by + 12 + Math.random() * 18;
+              segments.push({ x1: bx, y1: by, x2: bnx, y2: bny, w: 1.0 });
+              bx = bnx;
+              by = bny;
+            }
+          }
+          cx = nx;
+          cy = ny;
+        }
+        return segments;
+      }
+
+      // ==========================================
+      // 9. MAIN 60 FPS RENDER LOOP
+      // ==========================================
+      let lastTime = performance.now();
+
+      function render(now) {
+        const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+        lastTime = now;
+
+        const phase = getEffectiveTimePhase();
+        const w = state.weather;
+
+        // Smooth bottom accumulation interpolation
+        state.accumCurrent += (state.accumTarget - state.accumCurrent) * Math.min(1, dt * 2.4);
+        const accumHeight = (state.accumCurrent / 100) * (height * 0.4);
+        const surfaceY = height - accumHeight;
+
+        // SKY GRADIENT
+        const palette = SKY_PALETTES[phase] || SKY_PALETTES.night;
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+        skyGrad.addColorStop(0, palette[0]);
+        skyGrad.addColorStop(0.55, palette[1]);
+        skyGrad.addColorStop(1, palette[2]);
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, width, height);
+
+        if (w === 'thunderstorm' || w === 'heavy-rain') {
+          ctx.fillStyle = phase === 'night' ? 'rgba(0,0,0,0.48)' : 'rgba(10,14,24,0.56)';
+          ctx.fillRect(0, 0, width, height);
+        } else if (w === 'cloudy') {
+          ctx.fillStyle = phase === 'night' ? 'rgba(0,0,0,0.28)' : 'rgba(20,28,42,0.34)';
+          ctx.fillRect(0, 0, width, height);
+        } else if (w === 'heatwave') {
+          const heatGrad = ctx.createRadialGradient(width * 0.78, height * 0.2, 8, width * 0.78, height * 0.2, width * 0.85);
+          heatGrad.addColorStop(0, 'rgba(255, 165, 50, 0.5)');
+          heatGrad.addColorStop(0.5, 'rgba(205, 82, 24, 0.24)');
+          heatGrad.addColorStop(1, 'rgba(0, 0, 0, 0.15)');
+          ctx.fillStyle = heatGrad;
+          ctx.fillRect(0, 0, width, height);
+        }
+
+        // STARS & MOON / SUN
+        if (phase === 'night' && (w === 'clear' || w === 'cloudy' || w === 'windy')) {
+          stars.forEach(s => {
+            const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(now * 0.001 * s.speed + s.phase));
+            ctx.fillStyle = `rgba(255,255,255,${twinkle * (w === 'clear' ? 0.92 : 0.42)})`;
+            ctx.beginPath();
+            ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          });
+          const mx = width * 0.82;
+          const my = height * 0.26;
+          const mg = ctx.createRadialGradient(mx, my, 4, mx, my, 56);
+          mg.addColorStop(0, 'rgba(230, 240, 255, 0.34)');
+          mg.addColorStop(0.45, 'rgba(140, 170, 235, 0.12)');
+          mg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = mg;
+          ctx.beginPath();
+          ctx.arc(mx, my, 56, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = 'rgba(238, 243, 255, 0.88)';
+          ctx.beginPath();
+          ctx.arc(mx, my, 10, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (phase !== 'night' && (w === 'clear' || w === 'heatwave' || w === 'windy')) {
+          const sx = width * (phase === 'day' ? 0.78 : phase === 'dawn' ? 0.25 : 0.72);
+          const sy = height * (phase === 'day' ? 0.22 : 0.42);
+          const sg = ctx.createRadialGradient(sx, sy, 6, sx, sy, 76);
+          sg.addColorStop(0, phase === 'day' ? 'rgba(255, 248, 215, 0.55)' : 'rgba(255, 195, 120, 0.55)');
+          sg.addColorStop(0.5, phase === 'day' ? 'rgba(255, 230, 175, 0.16)' : 'rgba(245, 125, 70, 0.18)');
+          sg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+          ctx.fillStyle = sg;
+          ctx.beginPath();
+          ctx.arc(sx, sy, 76, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // DRIFTING CLOUDS
+        if (w === 'cloudy' || w === 'light-rain' || w === 'heavy-rain' || w === 'thunderstorm' || w === 'snow') {
+          const speedMult = w === 'thunderstorm' ? 2.4 : w === 'heavy-rain' ? 1.8 : 1.0;
+          const cloudAlpha = w === 'thunderstorm' ? 0.42 : w === 'heavy-rain' ? 0.34 : 0.22;
+          clouds.forEach(c => {
+            c.x += c.speed * speedMult * dt;
+            if (c.x > 1.35) c.x = -0.35;
+            const cx = c.x * width;
+            const cy = c.y * height;
+            const cw = c.w * width;
+            const ch = c.h * height;
+            const cg = ctx.createRadialGradient(cx, cy, ch * 0.15, cx, cy, cw * 0.6);
+            cg.addColorStop(0, phase === 'night' ? `rgba(110,125,155,${cloudAlpha})` : `rgba(220,230,245,${cloudAlpha})`);
+            cg.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = cg;
+            ctx.beginPath();
+            ctx.ellipse(cx, cy, cw * 0.6, ch * 0.6, 0, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+
+        // FOG BANKS
+        if (w === 'fog') {
+          for (let i = 0; i < 4; i++) {
+            const drift = Math.sin(now * 0.0004 + i * 1.7) * 35;
+            const fy = height * (0.28 + i * 0.2);
+            const fg = ctx.createLinearGradient(0, fy - 42, 0, fy + 42);
+            fg.addColorStop(0, 'rgba(200, 215, 228, 0)');
+            fg.addColorStop(0.5, 'rgba(205, 220, 232, 0.24)');
+            fg.addColorStop(1, 'rgba(200, 215, 228, 0)');
+            ctx.fillStyle = fg;
+            ctx.fillRect(-40 + drift, fy - 42, width + 80, 84);
+          }
+        }
+
+        // WIND STREAKS
+        if (w === 'windy') {
+          ctx.strokeStyle = phase === 'night' ? 'rgba(210, 200, 180, 0.22)' : 'rgba(245, 225, 190, 0.34)';
+          ctx.lineCap = 'round';
+          dustStreaks.forEach(s => {
+            s.x -= s.speed * dt;
+            if (s.x < -0.25) {
+              s.x = 1.15;
+              s.y = Math.random();
+            }
+            ctx.lineWidth = 1.2;
+            ctx.globalAlpha = s.alpha;
+            ctx.beginPath();
+            ctx.moveTo(s.x * width, s.y * height);
+            ctx.lineTo(s.x * width + s.len, s.y * height + 3);
+            ctx.stroke();
+          });
+          ctx.globalAlpha = 1;
+        }
+
+        // SMOOTH TAPERED TEARDROP RAIN
+        if (w === 'light-rain' || w === 'heavy-rain' || w === 'thunderstorm') {
+          const isHeavy = w === 'heavy-rain' || w === 'thunderstorm';
+          const count = isHeavy ? 135 : 54;
+          const windAngle = w === 'thunderstorm' ? 0.24 : isHeavy ? 0.14 : 0.08;
+          const speedMult = w === 'thunderstorm' ? 1.55 : isHeavy ? 1.25 : 0.8;
+
+          for (let i = 0; i < count; i++) {
+            const d = raindrops[i];
+            d.y += d.speed * speedMult * dt;
+            d.x -= (windAngle * 0.72) * d.speed * speedMult * dt;
+
+            if (d.y > (surfaceY / height) + 0.05) {
+              if (state.accumCurrent > 4 && Math.random() < 0.42 && ripples.length < 44) {
+                ripples.push({ x: d.x * width, y: surfaceY + Math.random() * 5, r: 1.5, maxR: 11 + Math.random() * 14, alpha: 0.65 });
+              }
+              d.y = -0.08;
+              d.x = Math.random() * 1.25;
+            }
+            if (d.x < -0.1) d.x = 1.12;
+
+            const px = d.x * width;
+            const py = d.y * height;
+            const boost = state.lightningAlpha * 0.35;
+
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(windAngle);
+
+            const grad = ctx.createLinearGradient(0, -d.len, 0, d.size);
+            grad.addColorStop(0, 'rgba(195, 222, 255, 0)');
+            grad.addColorStop(0.65, `rgba(210, 232, 255, ${Math.min(0.75, d.alpha * 0.55 + boost)})`);
+            grad.addColorStop(1, `rgba(240, 248, 255, ${Math.min(0.95, d.alpha + boost)})`);
+
+            ctx.fillStyle = grad;
+            ctx.beginPath();
+            ctx.moveTo(0, -d.len);
+            ctx.quadraticCurveTo(d.size * 0.95, -d.size * 0.25, 0, d.size);
+            ctx.quadraticCurveTo(-d.size * 0.95, -d.size * 0.25, 0, -d.len);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.fillStyle = `rgba(255, 255, 255, ${Math.min(0.9, d.alpha * 0.78 + boost)})`;
+            ctx.beginPath();
+            ctx.arc(-d.size * 0.22, d.size * 0.12, Math.max(0.5, d.size * 0.24), 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+          }
+        }
+
+        // SNOWFLAKES
+        if (w === 'snow') {
+          snowflakes.forEach(s => {
+            s.y += s.speed * dt;
+            s.x += Math.sin(now * 0.001 + s.sway) * 0.035 * dt;
+            if (s.y > (surfaceY / height) + 0.04) {
+              s.y = -0.04;
+              s.x = Math.random();
+            }
+            ctx.fillStyle = 'rgba(240, 248, 255, 0.85)';
+            ctx.beginPath();
+            ctx.arc(s.x * width, s.y * height, s.r, 0, Math.PI * 2);
+            ctx.fill();
+          });
+        }
+
+        // THUNDER & LIGHTNING BOLTS
+        if (w === 'thunderstorm') {
+          state.lightningCooldown -= dt;
+          if (state.lightningCooldown <= 0) {
+            state.lightningAlpha = 0.88;
+            state.lightningBolts = generateLightningBolt(width * (0.18 + Math.random() * 0.64));
+            state.lightningCooldown = 1.6 + Math.random() * 3.2;
+          }
+          if (state.lightningAlpha > 0.01) {
+            ctx.fillStyle = `rgba(215, 235, 255, ${state.lightningAlpha * 0.28})`;
+            ctx.fillRect(0, 0, width, height);
+
+            ctx.save();
+            ctx.strokeStyle = `rgba(235, 248, 255, ${state.lightningAlpha})`;
+            ctx.shadowColor = 'rgba(155, 210, 255, 0.95)';
+            ctx.shadowBlur = 14;
+            ctx.lineCap = 'round';
+            state.lightningBolts.forEach(seg => {
+              ctx.lineWidth = seg.w;
+              ctx.beginPath();
+              ctx.moveTo(seg.x1, seg.y1);
+              ctx.lineTo(seg.x2, seg.y2);
+              ctx.stroke();
+            });
+            ctx.restore();
+            state.lightningAlpha *= Math.pow(0.04, dt);
+          }
+        }
+
+        // BOTTOM ACCUMULATION (WATERLOGGING / SNOW)
+        if (accumHeight > 1) {
+          ctx.save();
+          if (w === 'snow') {
+            const snowGrad = ctx.createLinearGradient(0, surfaceY - 4, 0, height);
+            snowGrad.addColorStop(0, 'rgba(235, 244, 255, 0.9)');
+            snowGrad.addColorStop(1, 'rgba(175, 198, 224, 0.95)');
+            ctx.fillStyle = snowGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            for (let x = 0; x <= width; x += 14) {
+              ctx.lineTo(x, surfaceY + Math.sin(x * 0.025) * 4);
+            }
+            ctx.lineTo(width, height);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            const wGrad = ctx.createLinearGradient(0, surfaceY, 0, height);
+            const flashBoost = state.lightningAlpha * 0.45;
+            wGrad.addColorStop(0, `rgba(110, 165, 215, ${0.32 + flashBoost})`);
+            wGrad.addColorStop(0.35, `rgba(38, 72, 112, ${0.65 + flashBoost * 0.5})`);
+            wGrad.addColorStop(1, 'rgba(8, 18, 34, 0.94)');
+            ctx.fillStyle = wGrad;
+            ctx.beginPath();
+            ctx.moveTo(0, height);
+            for (let x = 0; x <= width; x += 10) {
+              const wave = Math.sin(x * 0.04 + now * 0.004) * 2.4 + Math.cos(x * 0.025 - now * 0.003) * 1.4;
+              ctx.lineTo(x, surfaceY + wave);
+            }
+            ctx.lineTo(width, height);
+            ctx.closePath();
+            ctx.fill();
+
+            ctx.strokeStyle = `rgba(210, 235, 255, ${0.42 + flashBoost})`;
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            for (let x = 0; x <= width; x += 10) {
+              const wave = Math.sin(x * 0.04 + now * 0.004) * 2.4 + Math.cos(x * 0.025 - now * 0.003) * 1.4;
+              if (x === 0) ctx.moveTo(x, surfaceY + wave);
+              else ctx.lineTo(x, surfaceY + wave);
+            }
+            ctx.stroke();
+
+            for (let i = ripples.length - 1; i >= 0; i--) {
+              const rp = ripples[i];
+              rp.r += 22 * dt;
+              rp.alpha -= 1.15 * dt;
+              if (rp.alpha <= 0 || rp.r >= rp.maxR) {
+                ripples.splice(i, 1);
+                continue;
+              }
+              ctx.strokeStyle = `rgba(220, 240, 255, ${rp.alpha * 0.7})`;
+              ctx.lineWidth = 0.9;
+              ctx.beginPath();
+              ctx.ellipse(rp.x, rp.y, rp.r, rp.r * 0.28, 0, 0, Math.PI * 2);
+              ctx.stroke();
+            }
+          }
+          ctx.restore();
+        }
+
+        // LAYER 3: ON-GLASS DROPLETS, FROST & MIST
+        gctx.clearRect(0, 0, width, height);
+
+        if (w === 'fog' || w === 'light-rain' || w === 'heavy-rain' || w === 'thunderstorm') {
+          const mistAlpha = w === 'fog' ? 0.18 : (w === 'thunderstorm' || w === 'heavy-rain' ? 0.08 : 0.04);
+          const edgeMist = gctx.createRadialGradient(width * 0.5, height * 0.5, height * 0.28, width * 0.5, height * 0.5, width * 0.65);
+          edgeMist.addColorStop(0, 'rgba(220, 235, 250, 0)');
+          edgeMist.addColorStop(1, `rgba(215, 232, 250, ${mistAlpha})`);
+          gctx.fillStyle = edgeMist;
+          gctx.fillRect(0, 0, width, height);
+        }
+
+        if (w === 'snow') {
+          frostCrystals.forEach(fc => {
+            const fx = fc.x * width;
+            const fy = fc.y * height;
+            const fg = gctx.createRadialGradient(fx, fy, 1, fx, fy, fc.r);
+            fg.addColorStop(0, `rgba(235, 246, 255, ${fc.alpha * 1.6})`);
+            fg.addColorStop(1, 'rgba(235, 246, 255, 0)');
+            gctx.fillStyle = fg;
+            gctx.beginPath();
+            gctx.arc(fx, fy, fc.r, 0, Math.PI * 2);
+            gctx.fill();
+          });
+        }
+
+        if (w === 'light-rain' || w === 'heavy-rain' || w === 'thunderstorm') {
+          const isHeavy = w === 'heavy-rain' || w === 'thunderstorm';
+          const maxDrops = isHeavy ? 34 : 16;
+          const spawnRate = isHeavy ? 3.8 : 1.5;
+          if (glassDrops.length < maxDrops && Math.random() < spawnRate * dt) {
+            spawnGlassDrop(isHeavy);
+          }
+        }
+
+        for (let i = glassSplashes.length - 1; i >= 0; i--) {
+          const sp = glassSplashes[i];
+          sp.r += 32 * dt;
+          sp.alpha -= 2.2 * dt;
+          if (sp.alpha <= 0 || sp.r >= sp.maxR) {
+            glassSplashes.splice(i, 1);
+            continue;
+          }
+          gctx.strokeStyle = `rgba(235, 246, 255, ${sp.alpha * 0.5})`;
+          gctx.lineWidth = 0.9;
+          gctx.beginPath();
+          gctx.arc(sp.x * width, sp.y * height, sp.r, 0, Math.PI * 2);
+          gctx.stroke();
+        }
+
+        for (let i = glassDrops.length - 1; i >= 0; i--) {
+          const d = glassDrops[i];
+          d.life += dt;
+          d.r += (d.targetR - d.r) * Math.min(1, dt * 8);
+
+          if (!d.sliding && (d.targetR > 3.2 || d.life > 2.2) && d.life > 0.6) {
+            if (Math.random() < (w === 'thunderstorm' ? 0.55 : 0.25) * dt || d.targetR > 4.4) {
+              d.sliding = true;
+              d.vy = 0.045 + Math.random() * 0.055;
+            }
+          }
+
+          if (d.sliding) {
+            d.trail.push({ x: d.x, y: d.y, r: d.r * 0.52, alpha: 0.42 });
+            if (d.trail.length > 26) d.trail.shift();
+            d.y += d.vy * dt;
+            d.x += Math.sin(d.y * 28 + d.wobblePhase) * 0.006 * dt;
+            d.vy = Math.min(0.28, d.vy + 0.04 * dt);
+          }
+
+          const isRaining = (w === 'light-rain' || w === 'heavy-rain' || w === 'thunderstorm');
+          if (!isRaining) d.maxLife = Math.min(d.maxLife, d.life + 1.4);
+          if (d.y > 1.08 || d.life > d.maxLife) {
+            glassDrops.splice(i, 1);
+            continue;
+          }
+
+          for (let t = 0; t < d.trail.length; t++) {
+            const pt = d.trail[t];
+            const ratio = (t + 1) / d.trail.length;
+            gctx.fillStyle = `rgba(215, 235, 255, ${pt.alpha * ratio * 0.35})`;
+            gctx.beginPath();
+            gctx.arc(pt.x * width, pt.y * height, pt.r * (0.45 + 0.55 * ratio), 0, Math.PI * 2);
+            gctx.fill();
+          }
+
+          const dx = d.x * width;
+          const dy = d.y * height;
+          const lifeFade = d.life > d.maxLife - 0.8 ? Math.max(0, (d.maxLife - d.life) / 0.8) : 1;
+
+          gctx.fillStyle = `rgba(0, 0, 0, ${0.28 * lifeFade})`;
+          gctx.beginPath();
+          gctx.ellipse(dx, dy + d.r * 0.38, d.r * 0.88, d.r * 0.55, 0, 0, Math.PI * 2);
+          gctx.fill();
+
+          const bodyGrad = gctx.createRadialGradient(dx - d.r * 0.3, dy - d.r * 0.3, d.r * 0.1, dx, dy, d.r);
+          bodyGrad.addColorStop(0, `rgba(255, 255, 255, ${0.42 * lifeFade})`);
+          bodyGrad.addColorStop(0.55, `rgba(190, 220, 255, ${0.14 * lifeFade})`);
+          bodyGrad.addColorStop(1, `rgba(255, 255, 255, ${0.48 * lifeFade})`);
+          gctx.fillStyle = bodyGrad;
+          gctx.beginPath();
+          gctx.arc(dx, dy, d.r, 0, Math.PI * 2);
+          gctx.fill();
+
+          gctx.strokeStyle = `rgba(255, 255, 255, ${(0.55 + state.lightningAlpha * 0.4) * lifeFade})`;
+          gctx.lineWidth = 0.8;
+          gctx.beginPath();
+          gctx.arc(dx, dy, d.r * 0.82, Math.PI * 0.18, Math.PI * 0.82);
+          gctx.stroke();
+
+          gctx.fillStyle = `rgba(255, 255, 255, ${0.9 * lifeFade})`;
+          gctx.beginPath();
+          gctx.arc(dx - d.r * 0.32, dy - d.r * 0.32, Math.max(0.6, d.r * 0.24), 0, Math.PI * 2);
+          gctx.fill();
+        }
+
+        requestAnimationFrame(render);
+      }
+
+      // ==========================================
+      // 10. IMMEDIATE BOOT SEQUENCE
+      // ==========================================
+      initBattery();
+      loadStepData();
+      syncActivePills();
+      updateReadouts();
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('pure') === '1') {
+          setPureMode(true);
+        }
+      } catch (e) {
+        // Ignore URL parsing issues
+      }
+      setInterval(updateReadouts, 1000);
+      requestAnimationFrame(render); // Starts 60 FPS immediately with zero blocking
+    });
+  </script>
+</body>
+</html>
